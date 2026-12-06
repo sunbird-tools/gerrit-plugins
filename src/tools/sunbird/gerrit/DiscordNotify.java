@@ -132,10 +132,10 @@ public class DiscordNotify
     if (account == null) {
       return "someone";
     }
-    if (account.name != null) {
-      return account.name;
+    if (account.username != null) {
+      return account.username;
     }
-    return account.username != null ? account.username : "someone";
+    return account.name != null ? account.name : "someone";
   }
 
   private void post(ChangeInfo change, AccountInfo who, String action, int color) {
@@ -144,6 +144,10 @@ public class DiscordNotify
     }
     JsonObject author = new JsonObject();
     author.addProperty("name", nameOf(who) + " " + action);
+    // Gerrit usernames are GitHub logins, since everyone signs in through GitHub.
+    if (who != null && who.username != null) {
+      author.addProperty("icon_url", "https://github.com/" + who.username + ".png");
+    }
     JsonObject embed = new JsonObject();
     embed.add("author", author);
     embed.addProperty("title", "#" + change._number + " " + change.subject);
