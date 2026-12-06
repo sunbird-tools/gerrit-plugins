@@ -159,7 +159,7 @@ public class DiscordNotify
           String.format(
               "[%d %s](%s)", comments, comments == 1 ? "comment" : "comments", changeUrl(change)));
     }
-    String reviewed = describe(change, event.getRevision()._number, null, false);
+    String reviewed = describe(change, event.getRevision()._number, change.owner, false);
     if (!reviewed.isEmpty()) {
       lines.add(reviewed);
     }
@@ -233,12 +233,12 @@ public class DiscordNotify
 
   /**
    * Returns the linked commit of a patch set, as GitHub lists pushed commits, after the body of its
-   * commit message without trailers if asked. Without an uploader, only the commit and patch set.
+   * commit message without trailers if asked.
    */
   private String describe(
       ChangeInfo change,
       @Nullable Integer patchSet,
-      @Nullable AccountInfo uploader,
+      AccountInfo uploader,
       boolean withBody) {
     if (patchSet == null) {
       return "";
@@ -258,9 +258,6 @@ public class DiscordNotify
             webUrl,
             change.project,
             commit.commit);
-    if (uploader == null) {
-      return String.format("Patch set %d (%s)", patchSet, link);
-    }
     String line =
         String.format("%s %s - %s", link, truncate(commit.subject, 60), linkOf(uploader));
     String body = withBody ? bodyOf(commit.message) : "";
