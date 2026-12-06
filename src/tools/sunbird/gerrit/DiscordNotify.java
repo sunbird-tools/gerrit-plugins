@@ -56,7 +56,11 @@ public class DiscordNotify
   private static final int DESCRIPTION_LIMIT = 500;
   private static final String PULL_REQUEST_CLOSED = "GitHub Pull Request closed";
   private static final int NEW = 0x2cbe4e;
-  private static final int REVIEWED = 0xdbab09;
+  private static final int APPROVED = 0x2cbe4e;
+  private static final int RECOMMENDED = 0x85e89d;
+  private static final int COMMENTED = 0x6e7681;
+  private static final int DISLIKED = 0xf66a0a;
+  private static final int REJECTED = 0xd73a49;
   private static final int MERGED = 0x6f42c1;
   private static final int ABANDONED = 0x6e7681;
 
@@ -159,7 +163,7 @@ public class DiscordNotify
     if (!reviewed.isEmpty()) {
       lines.add(reviewed);
     }
-    post(change, who, title, String.join("\n", lines), REVIEWED);
+    post(change, who, title, String.join("\n", lines), colorOf(vote));
   }
 
   @Override
@@ -202,6 +206,18 @@ public class DiscordNotify
         ABANDONED);
   }
 
+  private static int colorOf(@Nullable Integer vote) {
+    if (vote == null || vote == 0) {
+      return COMMENTED;
+    }
+    return switch (vote) {
+      case 2 -> APPROVED;
+      case 1 -> RECOMMENDED;
+      case -1 -> DISLIKED;
+      default -> vote > 0 ? APPROVED : REJECTED;
+    };
+  }
+
   /** Returns the Code-Review vote a review set, or null if it left the vote unchanged. */
   @Nullable
   private static Integer changedVote(
@@ -236,7 +252,12 @@ public class DiscordNotify
     }
     String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
     String link =
-        String.format("[`%s`](%splugins/gitiles/%s/+/%s)", sha, webUrl, change.project, commit.commit);
+        String.format(
+            "[`%s`](%splugins/gitiles/%s/+/%s%%5E%%21/)",
+            sha,
+            webUrl,
+            change.project,
+            commit.commit);
     if (uploader == null) {
       return String.format("on %s patch set %d", link, patchSet);
     }
