@@ -155,7 +155,7 @@ public class DiscordNotify
           String.format(
               "[%d %s](%s)", comments, comments == 1 ? "comment" : "comments", changeUrl(change)));
     }
-    String reviewed = describe(change, event.getRevision()._number, change.owner, false);
+    String reviewed = describe(change, event.getRevision()._number, null, false);
     if (!reviewed.isEmpty()) {
       lines.add(reviewed);
     }
@@ -217,7 +217,7 @@ public class DiscordNotify
 
   /**
    * Returns the linked commit of a patch set, as GitHub lists pushed commits, after the body of its
-   * commit message without trailers if asked.
+   * commit message without trailers if asked. Without an uploader, only the commit and patch set.
    */
   private String describe(
       ChangeInfo change,
@@ -235,15 +235,13 @@ public class DiscordNotify
       return "";
     }
     String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
+    String link =
+        String.format("[`%s`](%splugins/gitiles/%s/+/%s)", sha, webUrl, change.project, commit.commit);
+    if (uploader == null) {
+      return String.format("on %s patch set %d", link, patchSet);
+    }
     String line =
-        String.format(
-            "[`%s`](%splugins/gitiles/%s/+/%s) %s - %s",
-            sha,
-            webUrl,
-            change.project,
-            commit.commit,
-            truncate(commit.subject, 60),
-            uploader != null && uploader.username != null ? uploader.username : commit.author.name);
+        String.format("%s %s - %s", link, truncate(commit.subject, 60), linkOf(uploader));
     String body = withBody ? bodyOf(commit.message) : "";
     return body.isEmpty() ? line : body + "\n\n" + line;
   }
