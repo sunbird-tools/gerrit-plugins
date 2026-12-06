@@ -4,9 +4,11 @@ import com.google.gerrit.common.Nullable;
 import com.google.gerrit.entities.Account;
 import com.google.gerrit.extensions.annotations.PluginName;
 import com.google.gerrit.extensions.api.GerritApi;
+import com.google.gerrit.extensions.client.ChangeKind;
 import com.google.gerrit.extensions.common.AccountInfo;
 import com.google.gerrit.extensions.common.ApprovalInfo;
 import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.common.CommitInfo;
 import com.google.gerrit.extensions.events.ChangeMergedListener;
 import com.google.gerrit.extensions.events.CommentAddedListener;
 import com.google.gerrit.extensions.events.RevisionCreatedListener;
@@ -76,8 +78,22 @@ public class DiscordNotify
   @Override
   public void onRevisionCreated(RevisionCreatedListener.Event event) {
     ChangeInfo change = event.getChange();
-    if (event.getRevision()._number == 1 && !Boolean.TRUE.equals(change.workInProgress)) {
-      post(change, change.owner, "Change opened", commitBody(change), NEW);
+    int patchSet = event.getRevision()._number;
+    ChangeKind kind = event.getRevision().kind;
+    if (Boolean.TRUE.equals(change.workInProgress)) {
+      return;
+    }
+    if (patchSet == 1) {
+      post(change, change.owner, "Change opened", describe(change, patchSet, true), NEW);
+    } else if (kind != ChangeKind.TRIVIAL_REBASE
+        && kind != ChangeKind.NO_CHANGE
+        && kind != ChangeKind.NO_CODE_CHANGE) {
+      post(
+          change,
+          event.getRevision().uploader,
+          "Patch set " + patchSet,
+          describe(change, patchSet, false),
+          NEW);
     }
   }
 
@@ -85,7 +101,12 @@ public class DiscordNotify
   public void onWorkInProgressStateChanged(WorkInProgressStateChangedListener.Event event) {
     ChangeInfo change = event.getChange();
     if (!Boolean.TRUE.equals(change.workInProgress)) {
-      post(change, change.owner, "Change ready for review", commitBody(change), NEW);
+      post(
+          change,
+          change.owner,
+          "Change ready for review",
+          describe(change, change.currentRevisionNumber, true),
+          NEW);
     }
   }
 
@@ -122,6 +143,10 @@ public class DiscordNotify
           String.format(
               "[%d %s](%s)", comments, comments == 1 ? "comment" : "comments", changeUrl(change)));
     }
+    String reviewed = describe(change, event.getRevision()._number, false);
+    if (!reviewed.isEmpty()) {
+      lines.add(reviewed);
+    }
     post(change, who, title, String.join("\n", lines), REVIEWED);
   }
 
@@ -151,15 +176,36 @@ public class DiscordNotify
     return vote == null || vote.value == null ? 0 : vote.value;
   }
 
-  /** Returns the commit message of a change without its subject and trailers. */
-  private String commitBody(ChangeInfo change) {
-    String message;
-    try {
-      message = gerritApi.changes().id(change._number).current().commit(false).message;
-    } catch (RestApiException e) {
-      LOG.warn("Cannot read the commit message of change {}", change._number, e);
+  /**
+   * Returns the linked commit of a patch set, as GitHub lists pushed commits, after the body of its
+   * commit message without trailers if asked.
+   */
+  private String describe(ChangeInfo change, @Nullable Integer patchSet, boolean withBody) {
+    if (patchSet == null) {
       return "";
     }
+    CommitInfo commit;
+    try {
+      commit = gerritApi.changes().id(change._number).revision(patchSet).commit(false);
+    } catch (RestApiException e) {
+      LOG.warn("Cannot read the commit of change {}", change._number, e);
+      return "";
+    }
+    String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
+    String line =
+        String.format(
+            "[`%s`](%s/%d) patch set %d%s",
+            sha,
+            changeUrl(change),
+            patchSet,
+            patchSet,
+            commit.author == null ? "" : " - " + commit.author.name);
+    String body = withBody ? bodyOf(commit.message) : "";
+    return body.isEmpty() ? line : body + "\n\n" + line;
+  }
+
+  /** Returns a commit message without its subject and trailers. */
+  private static String bodyOf(String message) {
     if (message == null) {
       return "";
     }
