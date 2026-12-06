@@ -1,5 +1,6 @@
 package tools.sunbird.gerrit;
 
+import com.google.gerrit.extensions.events.ChangeAbandonedListener;
 import com.google.gerrit.extensions.events.ChangeMergedListener;
 import com.google.gerrit.extensions.events.CommentAddedListener;
 import com.google.gerrit.extensions.events.RevisionCreatedListener;
@@ -19,6 +20,7 @@ public class Module extends AbstractModule {
     DynamicSet.bind(binder(), WorkInProgressStateChangedListener.class).to(DiscordNotify.class);
     DynamicSet.bind(binder(), CommentAddedListener.class).to(DiscordNotify.class);
     DynamicSet.bind(binder(), ChangeMergedListener.class).to(DiscordNotify.class);
+    DynamicSet.bind(binder(), ChangeAbandonedListener.class).to(DiscordNotify.class);
 
     DynamicSet.bind(binder(), CommitValidationListener.class).to(SubjectCheck.class);
     DynamicSet.bind(binder(), RevisionCreatedListener.class).to(AreaTags.class);

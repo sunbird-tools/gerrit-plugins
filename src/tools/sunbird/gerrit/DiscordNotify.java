@@ -9,6 +9,7 @@ import com.google.gerrit.extensions.common.AccountInfo;
 import com.google.gerrit.extensions.common.ApprovalInfo;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.CommitInfo;
+import com.google.gerrit.extensions.events.ChangeAbandonedListener;
 import com.google.gerrit.extensions.events.ChangeMergedListener;
 import com.google.gerrit.extensions.events.CommentAddedListener;
 import com.google.gerrit.extensions.events.RevisionCreatedListener;
@@ -35,13 +36,14 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Posts new changes, human reviews and merges to a Discord webhook, laid out like GitHub's. */
+/** Posts new changes, human reviews, merges and abandons to a Discord webhook, like GitHub's. */
 @Singleton
 public class DiscordNotify
     implements RevisionCreatedListener,
         WorkInProgressStateChangedListener,
         CommentAddedListener,
-        ChangeMergedListener {
+        ChangeMergedListener,
+        ChangeAbandonedListener {
   private static final Logger LOG = LoggerFactory.getLogger(DiscordNotify.class);
   private static final String CODE_REVIEW = "Code-Review";
   // Gerrit ends a review's message with the number of inline comments it published.
@@ -55,6 +57,7 @@ public class DiscordNotify
   private static final int NEW = 0x2cbe4e;
   private static final int REVIEWED = 0xdbab09;
   private static final int MERGED = 0x6f42c1;
+  private static final int ABANDONED = 0x6e7681;
 
   private final HttpClient http = HttpClient.newHttpClient();
   private final ServiceUserClassifier serviceUsers;
@@ -84,7 +87,12 @@ public class DiscordNotify
       return;
     }
     if (patchSet == 1) {
-      post(change, change.owner, "Change opened", describe(change, patchSet, true), NEW);
+      post(
+          change,
+          change.owner,
+          "Change opened",
+          describe(change, patchSet, change.owner, true),
+          NEW);
     } else if (kind != ChangeKind.TRIVIAL_REBASE
         && kind != ChangeKind.NO_CHANGE
         && kind != ChangeKind.NO_CODE_CHANGE) {
@@ -92,7 +100,7 @@ public class DiscordNotify
           change,
           event.getRevision().uploader,
           "Patch set " + patchSet,
-          describe(change, patchSet, false),
+          describe(change, patchSet, event.getRevision().uploader, false),
           NEW);
     }
   }
@@ -105,7 +113,7 @@ public class DiscordNotify
           change,
           change.owner,
           "Change ready for review",
-          describe(change, change.currentRevisionNumber, true),
+          describe(change, change.currentRevisionNumber, change.owner, true),
           NEW);
     }
   }
@@ -143,7 +151,7 @@ public class DiscordNotify
           String.format(
               "[%d %s](%s)", comments, comments == 1 ? "comment" : "comments", changeUrl(change)));
     }
-    String reviewed = describe(change, event.getRevision()._number, false);
+    String reviewed = describe(change, event.getRevision()._number, change.owner, false);
     if (!reviewed.isEmpty()) {
       lines.add(reviewed);
     }
@@ -172,6 +180,23 @@ public class DiscordNotify
     post(change, change.owner, "Change merged", body, MERGED);
   }
 
+  @Override
+  public void onChangeAbandoned(ChangeAbandonedListener.Event event) {
+    AccountInfo who = event.getWho();
+    // Closing a pull request abandons its change as a service user, and GitHub posts that itself.
+    if (isBot(who)) {
+      return;
+    }
+    String reason = event.getReason() == null ? "" : event.getReason().strip();
+    String by = "abandoned by " + (who.username != null ? who.username : who.name);
+    post(
+        event.getChange(),
+        event.getChange().owner,
+        "Change abandoned",
+        reason.isEmpty() ? by : quote(reason) + "\n" + by,
+        ABANDONED);
+  }
+
   /** Returns the Code-Review vote a review set, or null if it left the vote unchanged. */
   @Nullable
   private static Integer changedVote(
@@ -189,7 +214,11 @@ public class DiscordNotify
    * Returns the linked commit of a patch set, as GitHub lists pushed commits, after the body of its
    * commit message without trailers if asked.
    */
-  private String describe(ChangeInfo change, @Nullable Integer patchSet, boolean withBody) {
+  private String describe(
+      ChangeInfo change,
+      @Nullable Integer patchSet,
+      @Nullable AccountInfo uploader,
+      boolean withBody) {
     if (patchSet == null) {
       return "";
     }
@@ -203,12 +232,12 @@ public class DiscordNotify
     String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
     String line =
         String.format(
-            "[`%s`](%s/%d) patch set %d%s",
+            "[`%s`](%s/%d) %s - %s",
             sha,
             changeUrl(change),
             patchSet,
-            patchSet,
-            commit.author == null ? "" : " - " + commit.author.name);
+            truncate(commit.subject, 60),
+            uploader != null && uploader.username != null ? uploader.username : commit.author.name);
     String body = withBody ? bodyOf(commit.message) : "";
     return body.isEmpty() ? line : body + "\n\n" + line;
   }
