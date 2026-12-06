@@ -97,11 +97,14 @@ public class DiscordNotify
     } else if (kind != ChangeKind.TRIVIAL_REBASE
         && kind != ChangeKind.NO_CHANGE
         && kind != ChangeKind.NO_CODE_CHANGE) {
+      // The github plugin uploads the patch sets of pull requests as itself.
+      AccountInfo uploader =
+          isBot(event.getRevision().uploader) ? change.owner : event.getRevision().uploader;
       post(
           change,
-          event.getRevision().uploader,
+          uploader,
           "Patch set " + patchSet,
-          describe(change, patchSet, event.getRevision().uploader, false),
+          describe(change, patchSet, uploader, false),
           NEW);
     }
   }
@@ -234,10 +237,11 @@ public class DiscordNotify
     String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
     String line =
         String.format(
-            "[`%s`](%s/%d) %s - %s",
+            "[`%s`](%splugins/gitiles/%s/+/%s) %s - %s",
             sha,
-            changeUrl(change),
-            patchSet,
+            webUrl,
+            change.project,
+            commit.commit,
             truncate(commit.subject, 60),
             uploader != null && uploader.username != null ? uploader.username : commit.author.name);
     String body = withBody ? bodyOf(commit.message) : "";
