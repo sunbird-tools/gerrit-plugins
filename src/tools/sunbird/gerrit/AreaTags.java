@@ -8,6 +8,8 @@ import com.google.gerrit.extensions.api.changes.ReviewerInput;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.events.RevisionCreatedListener;
 import com.google.gerrit.entities.Project;
+import com.google.gerrit.server.account.AccountCache;
+import com.google.gerrit.server.account.AccountState;
 import com.google.gerrit.server.config.PluginConfigFactory;
 import com.google.gerrit.server.git.WorkQueue;
 import com.google.gerrit.server.project.NoSuchProjectException;
@@ -16,6 +18,7 @@ import com.google.gerrit.server.util.OneOffRequestContext;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Future;
@@ -33,8 +36,10 @@ import org.slf4j.LoggerFactory;
 @Singleton
 public class AreaTags implements RevisionCreatedListener {
   private static final Logger LOG = LoggerFactory.getLogger(AreaTags.class);
+  private static final String TAGGER = "sunbird-ci";
 
   private final PluginConfigFactory configs;
+  private final AccountCache accountCache;
   private final OneOffRequestContext requestContext;
   private final GerritApi gerritApi;
   private final WorkQueue workQueue;
@@ -43,11 +48,13 @@ public class AreaTags implements RevisionCreatedListener {
   @Inject
   AreaTags(
       PluginConfigFactory configs,
+      AccountCache accountCache,
       OneOffRequestContext requestContext,
       GerritApi gerritApi,
       WorkQueue workQueue,
       @PluginName String pluginName) {
     this.configs = configs;
+    this.accountCache = accountCache;
     this.requestContext = requestContext;
     this.gerritApi = gerritApi;
     this.workQueue = workQueue;
@@ -86,7 +93,12 @@ public class AreaTags implements RevisionCreatedListener {
       return;
     }
 
-    try (ManualRequestContext ctx = requestContext.open()) {
+    Optional<AccountState> tagger = accountCache.getByUsername(TAGGER);
+    if (tagger.isEmpty()) {
+      LOG.warn("No account {} to tag changes as", TAGGER);
+      return;
+    }
+    try (ManualRequestContext ctx = requestContext.openAs(tagger.get().account().id())) {
       ChangeApi api = gerritApi.changes().id(change.project, change._number);
       Set<String> paths = api.revision(patchSet).files().keySet();
       Set<String> tags = new TreeSet<>();
