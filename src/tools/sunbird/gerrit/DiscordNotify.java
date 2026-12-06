@@ -54,6 +54,7 @@ public class DiscordNotify
   // The github plugin sets this topic on changes it imports from pull requests.
   private static final Pattern PULL_REQUEST_TOPIC = Pattern.compile("^GitHub #(\\d+)$");
   private static final int DESCRIPTION_LIMIT = 500;
+  private static final String PULL_REQUEST_CLOSED = "GitHub Pull Request closed";
   private static final int NEW = 0x2cbe4e;
   private static final int REVIEWED = 0xdbab09;
   private static final int MERGED = 0x6f42c1;
@@ -166,7 +167,7 @@ public class DiscordNotify
     String by =
         isBot(submitter)
             ? "auto-submitted"
-            : "merged by " + (submitter.username != null ? submitter.username : submitter.name);
+            : "merged by " + linkOf(submitter);
     String body =
         sha == null
             ? by
@@ -183,12 +184,13 @@ public class DiscordNotify
   @Override
   public void onChangeAbandoned(ChangeAbandonedListener.Event event) {
     AccountInfo who = event.getWho();
-    // Closing a pull request abandons its change as a service user, and GitHub posts that itself.
-    if (isBot(who)) {
+    String reason = event.getReason() == null ? "" : event.getReason().strip();
+    // The github plugin abandons the change of a closed pull request in its author's name, and
+    // GitHub posts the close itself.
+    if (isBot(who) || reason.equals(PULL_REQUEST_CLOSED)) {
       return;
     }
-    String reason = event.getReason() == null ? "" : event.getReason().strip();
-    String by = "abandoned by " + (who.username != null ? who.username : who.name);
+    String by = "abandoned by " + linkOf(who);
     post(
         event.getChange(),
         event.getChange().owner,
@@ -267,6 +269,12 @@ public class DiscordNotify
 
   private static boolean isOwner(ChangeInfo change, AccountInfo account) {
     return change.owner != null && account._accountId.equals(change.owner._accountId);
+  }
+
+  private static String linkOf(AccountInfo account) {
+    return account.username != null
+        ? String.format("[%1$s](https://github.com/%1$s)", account.username)
+        : account.name;
   }
 
   private String changeUrl(ChangeInfo change) {
