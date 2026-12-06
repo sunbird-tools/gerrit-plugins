@@ -259,7 +259,7 @@ public class DiscordNotify
             change.project,
             commit.commit);
     if (uploader == null) {
-      return String.format("on %s patch set %d", link, patchSet);
+      return String.format("Patch set %d (%s)", patchSet, link);
     }
     String line =
         String.format("%s %s - %s", link, truncate(commit.subject, 60), linkOf(uploader));
