@@ -154,12 +154,21 @@ public class DiscordNotify
   public void onChangeMerged(ChangeMergedListener.Event event) {
     ChangeInfo change = event.getChange();
     String sha = event.getNewRevisionId();
+    AccountInfo submitter = event.getWho();
+    String by =
+        isBot(submitter)
+            ? "auto-submitted"
+            : "merged by " + (submitter.username != null ? submitter.username : submitter.name);
     String body =
         sha == null
-            ? ""
+            ? by
             : String.format(
-                "[`%s`](https://github.com/%s/commit/%s) into `%s`",
-                sha.substring(0, Math.min(7, sha.length())), change.project, sha, change.branch);
+                "[`%s`](https://github.com/%s/commit/%s) into `%s`, %s",
+                sha.substring(0, Math.min(7, sha.length())),
+                change.project,
+                sha,
+                change.branch,
+                by);
     post(change, change.owner, "Change merged", body, MERGED);
   }
 
