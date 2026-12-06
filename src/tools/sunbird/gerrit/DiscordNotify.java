@@ -352,6 +352,7 @@ public class DiscordNotify
     embeds.add(embed);
     JsonObject payload = new JsonObject();
     payload.addProperty("username", "Gerrit");
+    payload.addProperty("avatar_url", webUrl + "plugins/sunbird/static/gerrit.png");
     payload.add("embeds", embeds);
     payload.add("allowed_mentions", new JsonObject());
 
