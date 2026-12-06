@@ -175,16 +175,13 @@ public class DiscordNotify
         isBot(submitter)
             ? "auto-submitted"
             : "merged by " + linkOf(submitter);
-    String body =
-        sha == null
-            ? by
-            : String.format(
-                "[`%s`](https://github.com/%s/commit/%s) into `%s`, %s",
-                sha.substring(0, Math.min(7, sha.length())),
-                change.project,
-                sha,
-                change.branch,
-                by);
+    String body = String.format("Into `%s`, %s", change.branch, by);
+    if (sha != null) {
+      String link =
+          String.format(
+              "[`%s`](https://github.com/%s/commit/%s)", shortSha(sha), change.project, sha);
+      body = commitLine(link, change.subject, change.owner) + "\n" + body;
+    }
     post(change, change.owner, "Change merged", body, MERGED);
   }
 
@@ -250,18 +247,25 @@ public class DiscordNotify
       LOG.warn("Cannot read the commit of change {}", change._number, e);
       return "";
     }
-    String sha = commit.commit.substring(0, Math.min(7, commit.commit.length()));
     String link =
         String.format(
             "[`%s`](%splugins/gitiles/%s/+/%s%%5E%%21/)",
-            sha,
+            shortSha(commit.commit),
             webUrl,
             change.project,
             commit.commit);
-    String line =
-        String.format("%s %s - %s", link, truncate(commit.subject, 60), linkOf(uploader));
+    String line = commitLine(link, commit.subject, uploader);
     String body = withBody ? bodyOf(commit.message) : "";
     return body.isEmpty() ? line : body + "\n\n" + line;
+  }
+
+  /** Returns the line that every card lists a commit with, as GitHub lists pushed commits. */
+  private static String commitLine(String link, String subject, AccountInfo author) {
+    return String.format("%s %s - %s", link, truncate(subject, 60), linkOf(author));
+  }
+
+  private static String shortSha(String sha) {
+    return sha.substring(0, Math.min(7, sha.length()));
   }
 
   /** Returns a commit message without its subject and trailers. */
