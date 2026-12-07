@@ -16,6 +16,7 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -117,10 +118,13 @@ public class OpenGraph extends HttpServlet {
 
     List<String> tags = new ArrayList<>();
     if (change.topic != null && !change.topic.isEmpty()) {
-      tags.add(change.topic);
+      tags.add(search(change.topic, "topic:\"" + change.topic + "\""));
     }
     if (change.hashtags != null && !change.hashtags.isEmpty()) {
-      tags.add(change.hashtags.stream().map(tag -> "#" + tag).collect(Collectors.joining(" ")));
+      tags.add(
+          change.hashtags.stream()
+              .map(tag -> search("#" + tag, "hashtag:" + tag))
+              .collect(Collectors.joining(" ")));
     }
     if (!tags.isEmpty()) {
       lines.add("**Topic:** " + String.join(" • ", tags));
@@ -189,6 +193,10 @@ public class OpenGraph extends HttpServlet {
     public void addLink(String text, String url) {
       links.add("[" + text + "](" + url + ")");
     }
+  }
+
+  private String search(String text, String query) {
+    return "[" + text + "](" + webUrl + "q/" + URLEncoder.encode(query, StandardCharsets.UTF_8) + ")";
   }
 
   private static boolean isDiscord(HttpServletRequest request) {
