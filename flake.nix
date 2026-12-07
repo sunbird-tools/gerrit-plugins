@@ -17,7 +17,9 @@
           pkgs = pkgsFor system;
         in
         {
-          default = pkgs.callPackage ./package.nix { jdk = pkgs.jdk25_headless; };
+          default = self.packages.${system}.sunbird;
+          sunbird = pkgs.callPackage ./package.nix { jdk = pkgs.jdk25_headless; };
+          opengraph = pkgs.callPackage ./opengraph/package.nix { jdk = pkgs.jdk25_headless; };
         }
       );
 

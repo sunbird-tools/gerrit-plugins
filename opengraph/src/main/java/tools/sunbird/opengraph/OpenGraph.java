@@ -1,14 +1,17 @@
-package tools.sunbird.gerrit;
+package tools.sunbird.opengraph;
 
 import com.google.common.html.HtmlEscapers;
+import com.google.gerrit.extensions.annotations.PluginName;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
 import com.google.gerrit.extensions.client.ReviewerState;
 import com.google.gerrit.extensions.common.AccountInfo;
 import com.google.gerrit.extensions.common.AttentionSetInfo;
 import com.google.gerrit.extensions.common.ChangeInfo;
+import com.google.gerrit.extensions.registration.DynamicSet;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gerrit.server.config.CanonicalWebUrl;
+import com.google.gerrit.server.config.PluginConfigFactory;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import java.io.IOException;
@@ -26,6 +29,10 @@ import java.util.stream.Collectors;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.sunbird.opengraph.api.Preview;
+import tools.sunbird.opengraph.api.PreviewContributor;
 
 /** Serves link previews of changes to the crawlers that nginx sends here. */
 @Singleton
@@ -33,21 +40,33 @@ public class OpenGraph extends HttpServlet {
   private static final long serialVersionUID = 1L;
   private static final Pattern CHANGE = Pattern.compile("^/(?:c/(.+?)/\\+/)?(\\d+)(?:/.*)?$");
 
+  private static final Logger LOG = LoggerFactory.getLogger(OpenGraph.class);
+
   private final GerritApi gerritApi;
+  private final DynamicSet<PreviewContributor> contributors;
   private final String webUrl;
+  private final String siteName;
 
   @Inject
-  OpenGraph(GerritApi gerritApi, @CanonicalWebUrl String webUrl) {
+  OpenGraph(
+      GerritApi gerritApi,
+      DynamicSet<PreviewContributor> contributors,
+      @CanonicalWebUrl String webUrl,
+      PluginConfigFactory configs,
+      @PluginName String pluginName) {
     this.gerritApi = gerritApi;
+    this.contributors = contributors;
     this.webUrl = webUrl;
+    this.siteName =
+        configs.getFromGerritConfig(pluginName).getString("siteName", "Gerrit Code Review");
   }
 
   @Override
   protected void doGet(HttpServletRequest request, HttpServletResponse response)
       throws IOException {
     String path = request.getPathInfo() == null ? "/" : request.getPathInfo();
-    String title = "Sunbird review";
-    String description = "Code review for Sunbird";
+    String title = siteName;
+    String description = "";
     String url = webUrl + path.substring(1);
     Matcher matcher = CHANGE.matcher(path);
     if (matcher.matches()) {
@@ -60,7 +79,8 @@ public class OpenGraph extends HttpServlet {
                 .get(
                     EnumSet.of(
                         ListChangesOption.DETAILED_LABELS, ListChangesOption.DETAILED_ACCOUNTS));
-        title = "#" + change._number + " \"" + change.subject + "\" by " + nameOf(change.owner);
+        title =
+            "#" + change._number + " by " + nameOf(change.owner) + ": \"" + change.subject + "\"";
         description = describe(change);
         url = webUrl + "c/" + change.project + "/+/" + change._number;
       } catch (RestApiException | NumberFormatException e) {
@@ -73,7 +93,7 @@ public class OpenGraph extends HttpServlet {
     response.getWriter().write(page(title, description, url));
   }
 
-  private static String describe(ChangeInfo change) {
+  private String describe(ChangeInfo change) {
     String status =
         switch (change.status) {
           case MERGED -> "Merged";
@@ -120,7 +140,52 @@ public class OpenGraph extends HttpServlet {
       }
       lines.add("**Waiting on:** " + String.join(", ", waiting));
     }
+
+    Contributions contributions = new Contributions(change.project, change._number);
+    for (PreviewContributor contributor : contributors) {
+      try {
+        contributor.contribute(contributions);
+      } catch (RuntimeException e) {
+        LOG.warn("Cannot add to the preview of change {}", change._number, e);
+      }
+    }
+    lines.addAll(contributions.fields);
+    if (!contributions.links.isEmpty()) {
+      lines.add(String.join(" • ", contributions.links));
+    }
     return String.join("\n", lines);
+  }
+
+  private static class Contributions implements Preview {
+    private final String project;
+    private final int change;
+    private final List<String> fields = new ArrayList<>();
+    private final List<String> links = new ArrayList<>();
+
+    Contributions(String project, int change) {
+      this.project = project;
+      this.change = change;
+    }
+
+    @Override
+    public String project() {
+      return project;
+    }
+
+    @Override
+    public int change() {
+      return change;
+    }
+
+    @Override
+    public void addField(String name, String value) {
+      fields.add("**" + name + ":** " + value);
+    }
+
+    @Override
+    public void addLink(String text, String url) {
+      links.add("[" + text + "](" + url + ")");
+    }
   }
 
   private static String ago(Instant when) {
@@ -141,7 +206,7 @@ public class OpenGraph extends HttpServlet {
     return account.username != null ? account.username : account.name;
   }
 
-  private static String page(String title, String description, String url) {
+  private String page(String title, String description, String url) {
     var escape = HtmlEscapers.htmlEscaper();
     String t = escape.escape(title);
     String d = escape.escape(description);
@@ -154,7 +219,9 @@ public class OpenGraph extends HttpServlet {
         + d
         + "\">"
         + "<meta name=\"theme-color\" content=\"#4c8bf5\">"
-        + "<meta property=\"og:site_name\" content=\"Sunbird review\">"
+        + "<meta property=\"og:site_name\" content=\""
+        + escape.escape(siteName)
+        + "\">"
         + "<meta property=\"og:type\" content=\"rich\">"
         + "<meta property=\"og:title\" content=\""
         + t

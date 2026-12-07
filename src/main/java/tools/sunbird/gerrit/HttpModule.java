@@ -9,6 +9,5 @@ public class HttpModule extends ServletModule {
   @Override
   protected void configureServlets() {
     DynamicSet.bind(binder(), WebUiPlugin.class).toInstance(new JavaScriptPlugin("sunbird.js"));
-    serve("/og/*").with(OpenGraph.class);
   }
 }
