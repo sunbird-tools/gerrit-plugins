@@ -151,6 +151,7 @@ public class OpenGraph extends HttpServlet {
     }
     lines.addAll(contributions.fields);
     if (!contributions.links.isEmpty()) {
+      lines.add("");
       lines.add(String.join(" • ", contributions.links));
     }
     return String.join("\n", lines);
