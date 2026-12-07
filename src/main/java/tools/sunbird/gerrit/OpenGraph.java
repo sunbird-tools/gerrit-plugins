@@ -3,23 +3,26 @@ package tools.sunbird.gerrit;
 import com.google.common.html.HtmlEscapers;
 import com.google.gerrit.extensions.api.GerritApi;
 import com.google.gerrit.extensions.client.ListChangesOption;
+import com.google.gerrit.extensions.client.ReviewerState;
 import com.google.gerrit.extensions.common.AccountInfo;
-import com.google.gerrit.extensions.common.ApprovalInfo;
+import com.google.gerrit.extensions.common.AttentionSetInfo;
 import com.google.gerrit.extensions.common.ChangeInfo;
-import com.google.gerrit.extensions.common.LabelInfo;
-import com.google.gerrit.extensions.common.RevisionInfo;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gerrit.server.config.CanonicalWebUrl;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -56,11 +59,8 @@ public class OpenGraph extends HttpServlet {
                 .id(number)
                 .get(
                     EnumSet.of(
-                        ListChangesOption.LABELS,
-                        ListChangesOption.CURRENT_REVISION,
-                        ListChangesOption.CURRENT_COMMIT,
-                        ListChangesOption.DETAILED_ACCOUNTS));
-        title = "#" + change._number + " " + change.subject;
+                        ListChangesOption.DETAILED_LABELS, ListChangesOption.DETAILED_ACCOUNTS));
+        title = "#" + change._number + " \"" + change.subject + "\" by " + nameOf(change.owner);
         description = describe(change);
         url = webUrl + "c/" + change.project + "/+/" + change._number;
       } catch (RestApiException | NumberFormatException e) {
@@ -74,59 +74,67 @@ public class OpenGraph extends HttpServlet {
   }
 
   private static String describe(ChangeInfo change) {
-    List<String> state = new ArrayList<>();
-    state.add(
+    String status =
         switch (change.status) {
           case MERGED -> "Merged";
           case ABANDONED -> "Abandoned";
           default -> Boolean.TRUE.equals(change.workInProgress) ? "WIP" : "Open";
-        });
+        };
+    List<String> state = new ArrayList<>();
+    state.add("**" + status + "** " + ago(change.updated.toInstant()));
     state.add("+" + change.insertions + " -" + change.deletions);
-    RevisionInfo revision =
-        change.currentRevision == null ? null : change.revisions.get(change.currentRevision);
-    if (revision != null) {
-      state.add("patch set " + revision._number);
-    }
-    if (change.unresolvedCommentCount != null && change.unresolvedCommentCount > 0) {
-      state.add(change.unresolvedCommentCount + " unresolved");
-    }
+    int comments = change.totalCommentCount == null ? 0 : change.totalCommentCount;
+    int unresolved = change.unresolvedCommentCount == null ? 0 : change.unresolvedCommentCount;
+    state.add(
+        comments
+            + (comments == 1 ? " comment" : " comments")
+            + (unresolved > 0 ? " (" + unresolved + " unresolved)" : ""));
 
-    List<String> people = new ArrayList<>();
-    people.add("Owner " + nameOf(change.owner));
-    if (revision != null && revision.commit != null && revision.commit.committer != null) {
-      people.add("Committer " + revision.commit.committer.name);
-    }
-
-    List<String> votes = new ArrayList<>();
-    if (change.labels != null) {
-      for (Map.Entry<String, LabelInfo> label : change.labels.entrySet()) {
-        if (label.getValue().all == null) {
-          continue;
-        }
-        for (ApprovalInfo vote : label.getValue().all) {
-          if (vote.value != null && vote.value != 0) {
-            votes.add(
-                label.getKey() + (vote.value > 0 ? "+" : "") + vote.value + " " + nameOf(vote));
-          }
-        }
-      }
-    }
+    List<String> lines = new ArrayList<>();
+    lines.add(String.join(" • ", state));
 
     List<String> tags = new ArrayList<>();
     if (change.topic != null && !change.topic.isEmpty()) {
       tags.add(change.topic);
     }
-    if (change.hashtags != null) {
-      tags.addAll(change.hashtags);
+    if (change.hashtags != null && !change.hashtags.isEmpty()) {
+      tags.add(change.hashtags.stream().map(tag -> "#" + tag).collect(Collectors.joining(" ")));
+    }
+    if (!tags.isEmpty()) {
+      lines.add("**Topic:** " + String.join(" • ", tags));
     }
 
-    List<String> lines = new ArrayList<>();
-    for (List<String> line : List.of(state, people, votes, tags)) {
-      if (!line.isEmpty()) {
-        lines.add(String.join(" · ", line));
+    if (change.attentionSet != null && !change.attentionSet.isEmpty()) {
+      Set<Integer> reviewers = new HashSet<>();
+      if (change.reviewers != null && change.reviewers.get(ReviewerState.REVIEWER) != null) {
+        change.reviewers.get(ReviewerState.REVIEWER).forEach(r -> reviewers.add(r._accountId));
       }
+      List<String> waiting = new ArrayList<>();
+      for (AttentionSetInfo attention : change.attentionSet.values()) {
+        AccountInfo account = attention.account;
+        String role =
+            account._accountId.equals(change.owner._accountId)
+                ? " (owner)"
+                : reviewers.contains(account._accountId) ? " (reviewer)" : "";
+        waiting.add(nameOf(account) + role);
+      }
+      lines.add("**Waiting on:** " + String.join(", ", waiting));
     }
     return String.join("\n", lines);
+  }
+
+  private static String ago(Instant when) {
+    long minutes = Duration.between(when, Instant.now()).toMinutes();
+    if (minutes < 1) {
+      return "just now";
+    } else if (minutes < 60) {
+      return minutes + "m ago";
+    } else if (minutes < 60 * 24) {
+      return minutes / 60 + "h ago";
+    } else if (minutes < 60 * 24 * 30) {
+      return minutes / (60 * 24) + "d ago";
+    }
+    return minutes / (60 * 24 * 30) + "mo ago";
   }
 
   private static String nameOf(AccountInfo account) {
@@ -147,7 +155,7 @@ public class OpenGraph extends HttpServlet {
         + "\">"
         + "<meta name=\"theme-color\" content=\"#4c8bf5\">"
         + "<meta property=\"og:site_name\" content=\"Sunbird review\">"
-        + "<meta property=\"og:type\" content=\"website\">"
+        + "<meta property=\"og:type\" content=\"rich\">"
         + "<meta property=\"og:title\" content=\""
         + t
         + "\">"
