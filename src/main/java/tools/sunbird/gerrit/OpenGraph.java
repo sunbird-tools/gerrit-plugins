@@ -7,6 +7,7 @@ import com.google.gerrit.extensions.common.AccountInfo;
 import com.google.gerrit.extensions.common.ApprovalInfo;
 import com.google.gerrit.extensions.common.ChangeInfo;
 import com.google.gerrit.extensions.common.LabelInfo;
+import com.google.gerrit.extensions.common.RevisionInfo;
 import com.google.gerrit.extensions.restapi.RestApiException;
 import com.google.gerrit.server.config.CanonicalWebUrl;
 import com.google.inject.Inject;
@@ -73,25 +74,29 @@ public class OpenGraph extends HttpServlet {
   }
 
   private static String describe(ChangeInfo change) {
-    List<String> lines = new ArrayList<>();
-    String status =
+    List<String> state = new ArrayList<>();
+    state.add(
         switch (change.status) {
           case MERGED -> "Merged";
           case ABANDONED -> "Abandoned";
-          default -> Boolean.TRUE.equals(change.workInProgress) ? "Work in progress" : "Open";
-        };
-    lines.add(status + " in " + change.project + " on " + change.branch);
-    String size = "Size: +" + change.insertions + " -" + change.deletions;
-    if (change.currentRevision != null) {
-      size += ", patch set " + change.revisions.get(change.currentRevision)._number;
-    }
-    lines.add(size);
-    lines.add("Owner: " + nameOf(change.owner));
-    var revision =
+          default -> Boolean.TRUE.equals(change.workInProgress) ? "WIP" : "Open";
+        });
+    state.add("+" + change.insertions + " -" + change.deletions);
+    RevisionInfo revision =
         change.currentRevision == null ? null : change.revisions.get(change.currentRevision);
-    if (revision != null && revision.commit != null && revision.commit.committer != null) {
-      lines.add("Committer: " + revision.commit.committer.name);
+    if (revision != null) {
+      state.add("patch set " + revision._number);
     }
+    if (change.unresolvedCommentCount != null && change.unresolvedCommentCount > 0) {
+      state.add(change.unresolvedCommentCount + " unresolved");
+    }
+
+    List<String> people = new ArrayList<>();
+    people.add("Owner " + nameOf(change.owner));
+    if (revision != null && revision.commit != null && revision.commit.committer != null) {
+      people.add("Committer " + revision.commit.committer.name);
+    }
+
     List<String> votes = new ArrayList<>();
     if (change.labels != null) {
       for (Map.Entry<String, LabelInfo> label : change.labels.entrySet()) {
@@ -106,17 +111,20 @@ public class OpenGraph extends HttpServlet {
         }
       }
     }
-    if (!votes.isEmpty()) {
-      lines.add("Votes: " + String.join(", ", votes));
-    }
-    if (change.unresolvedCommentCount != null && change.unresolvedCommentCount > 0) {
-      lines.add("Unresolved comments: " + change.unresolvedCommentCount);
-    }
+
+    List<String> tags = new ArrayList<>();
     if (change.topic != null && !change.topic.isEmpty()) {
-      lines.add("Topic: " + change.topic);
+      tags.add(change.topic);
     }
-    if (change.hashtags != null && !change.hashtags.isEmpty()) {
-      lines.add("Hashtags: " + String.join(", ", change.hashtags));
+    if (change.hashtags != null) {
+      tags.addAll(change.hashtags);
+    }
+
+    List<String> lines = new ArrayList<>();
+    for (List<String> line : List.of(state, people, votes, tags)) {
+      if (!line.isEmpty()) {
+        lines.add(String.join(" · ", line));
+      }
     }
     return String.join("\n", lines);
   }
