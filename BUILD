@@ -6,6 +6,7 @@ gerrit_plugin(
     manifest_entries = [
         "Gerrit-PluginName: sunbird",
         "Gerrit-Module: tools.sunbird.gerrit.Module",
+        "Gerrit-HttpModule: tools.sunbird.gerrit.HttpModule",
     ],
     resources = glob(["src/main/resources/**/*"]),
 )
