@@ -81,7 +81,7 @@ public class OpenGraph extends HttpServlet {
                         ListChangesOption.DETAILED_LABELS, ListChangesOption.DETAILED_ACCOUNTS));
         title =
             "#" + change._number + " by " + nameOf(change.owner) + ": \"" + change.subject + "\"";
-        description = describe(change);
+        description = describe(change, isDiscord(request));
         url = webUrl + "c/" + change.project + "/+/" + change._number;
       } catch (RestApiException | NumberFormatException e) {
         // Private and missing changes get the site preview, which tells nothing about them.
@@ -93,7 +93,7 @@ public class OpenGraph extends HttpServlet {
     response.getWriter().write(page(title, description, url));
   }
 
-  private String describe(ChangeInfo change) {
+  private String describe(ChangeInfo change, boolean discord) {
     String status =
         switch (change.status) {
           case MERGED -> "Merged";
@@ -101,7 +101,9 @@ public class OpenGraph extends HttpServlet {
           default -> Boolean.TRUE.equals(change.workInProgress) ? "WIP" : "Open";
         };
     List<String> state = new ArrayList<>();
-    state.add("**" + status + "** " + ago(change.updated.toInstant()));
+    Instant updated = change.updated.toInstant();
+    state.add(
+        "**" + status + "** " + (discord ? "<t:" + updated.getEpochSecond() + ":R>" : ago(updated)));
     state.add("+" + change.insertions + " -" + change.deletions);
     int comments = change.totalCommentCount == null ? 0 : change.totalCommentCount;
     int unresolved = change.unresolvedCommentCount == null ? 0 : change.unresolvedCommentCount;
@@ -187,6 +189,11 @@ public class OpenGraph extends HttpServlet {
     public void addLink(String text, String url) {
       links.add("[" + text + "](" + url + ")");
     }
+  }
+
+  private static boolean isDiscord(HttpServletRequest request) {
+    String agent = request.getHeader("User-Agent");
+    return agent != null && agent.contains("Discordbot");
   }
 
   private static String ago(Instant when) {
